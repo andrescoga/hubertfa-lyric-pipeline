@@ -1,0 +1,15 @@
+click
+librosa<0.10.0
+matplotlib
+numpy~=1.26.4
+PyYAML
+tqdm
+textgrid~=1.5
+pandas
+
+onnx
+onnxsim
+onnxscript
+
+# https://onnxruntime.ai/docs/install/#install-onnx-runtime-gpu-cuda-12x
+# https://onnxruntime.ai/docs/execution-providers/CUDA-ExecutionProvider.html#requirements
