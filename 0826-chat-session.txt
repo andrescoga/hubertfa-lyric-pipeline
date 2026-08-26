@@ -1,0 +1,1591 @@
+HuBERTFA Lyric Alignment Pipeline — Full Working Notes
+1. Goal
+
+The goal was to create a production pipeline for lyric videos where the inputs are:
+
+official lyrics.txt
++
+final song WAV
+
+and the output is:
+
+After Effects-ready JSON
+
+containing:
+
+the original lyric line
+a visually formatted version of that lyric
+a start time
+an end time
+
+The final intended flow became:
+
+lyrics.txt
+    ↓
+prepare_lyrics.py
+    ↓
+alignment.lab
+lyrics_lines.json
+    ↓
+HuBERTFA
+    ↓
+TextGrid/alignment.TextGrid
+    ↓
+textgrid_to_json.py
+    ↓
+words.json
+    ↓
+words_to_lines.py
+    ↓
+lines.json
+    ↓
+format_lyrics.py
+    ↓
+ae_lines.json
+    ↓
+After Effects JSX
+    ↓
+one AE text layer per original lyric line
+
+Manual timing correction was deliberately left out for now because HuBERTFA's approximate alignment quality was already useful enough for the project.
+
+2. Core project locations
+HuBERTFA codebase
+/Users/andres.escobar/Downloads/Local/HubertFA
+
+This became the working repository containing:
+
+HubertFA/
+├── onnx_infer.py
+├── models/
+├── pipeline/
+└── ...
+Spin Doctors project root
+/Volumes/Mazumder MAD018687/20260720_Spin-Doctors_Pocket-Full-Of-Kryptonite_Lyric-Videos
+Source audio
+/Volumes/Mazumder MAD018687/20260720_Spin-Doctors_Pocket-Full-Of-Kryptonite_Lyric-Videos/01_ASSETS/02_AUDIO/01_MUSIC/AOMA_EXPORT_JOB_128146
+Transcription / alignment output
+/Volumes/Mazumder MAD018687/20260720_Spin-Doctors_Pocket-Full-Of-Kryptonite_Lyric-Videos/05_DOCUMENTS/03_TRANSCRIPTION
+AE project
+/Volumes/Mazumder MAD018687/20260720_Spin-Doctors_Pocket-Full-Of-Kryptonite_Lyric-Videos/02_PROJECTS/Ae/20260826_Spin-Doctors_Pocket-Full-Of-Kryptonite_Lyric-Videos.aep
+3. Python / Conda environment
+
+We created a dedicated Conda environment:
+
+conda create -n HFA python=3.10
+conda activate HFA
+
+The environment name is:
+
+HFA
+
+The shell prompt therefore became something like:
+
+(HFA) andres.escobar@... HubertFA %
+Corporate SSL problem
+
+Conda initially ran into a corporate certificate / SSL verification issue.
+
+The solution was:
+
+conda config --set ssl_verify truststore
+
+That allowed Conda to trust the machine's system certificate store rather than failing on the Sony network's certificate chain.
+
+We also cleared any old shell aliases that could interfere with the environment's Python:
+
+unalias python
+unalias pip
+4. Why ONNX instead of the .ckpt
+
+The original HuBERTFA model also exists as a PyTorch checkpoint, but we chose the official ONNX version instead.
+
+Conceptually:
+
+.ckpt
+
+is mainly a PyTorch training/checkpoint format and often needs:
+
+PyTorch
+the original model class
+matching Python dependencies
+exact model architecture
+sometimes extra project code
+
+By contrast:
+
+.onnx
+
+contains a more portable inference graph.
+
+That made ONNX much cleaner for this machine.
+
+We did not convert the .ckpt ourselves because that would require reconstructing the training/model environment. Instead we used the officially published ONNX version.
+
+5. HuBERTFA ONNX files
+
+The model files were placed here:
+
+/Users/andres.escobar/Downloads/Local/HubertFA/models/official-onnx/
+
+Files included:
+
+model.onnx
+config.json
+vocab.json
+ds_cmudict-07b.txt
+ds-zh-pinyin-lite.txt
+japanese_dict_full.txt
+VERSION
+
+The important English files are:
+
+model.onnx
+ds_cmudict-07b.txt
+
+The ONNX model is roughly 396 MB.
+
+6. ONNX Runtime on Apple Silicon
+
+The available runtime providers were:
+
+CoreMLExecutionProvider
+AzureExecutionProvider
+CPUExecutionProvider
+
+HuBERTFA itself still attempts to initialize:
+
+CUDAExecutionProvider
+DmlExecutionProvider
+
+which generates warnings like:
+
+Specified provider 'CUDAExecutionProvider' is not in available provider names
+
+and:
+
+Specified provider 'DmlExecutionProvider' is not in available provider names
+
+These warnings were determined to be harmless.
+
+The Mac simply falls back to available providers.
+
+We did not need NVIDIA CUDA.
+
+7. Important HuBERTFA language setting
+
+A major early error came from using:
+
+english
+
+as the language.
+
+HuBERTFA expected:
+
+en
+
+Using english resulted in an internal error similar to:
+
+KeyError: 'english/y'
+
+The solution was to call:
+
+-l en
+
+from onnx_infer.py.
+
+That setting is now embedded in our pipeline.
+
+8. Album track folders
+
+Inside:
+
+05_DOCUMENTS/03_TRANSCRIPTION
+
+we created:
+
+01_Jimmy-Olsens-Blues
+02_What-Time-Is-It
+03_Little-Miss-Cant-Be-Wrong
+04_Forty-or-Fifty
+05_Refrigerator-Car
+06_More-Than-She-Knows
+07_Two-Princes
+08_Off-My-Line
+09_How-Could-You-Want-Him
+10_Shinbone-Alley-Hard-to-Exist
+
+Each directory eventually contains files such as:
+
+lyrics.txt
+alignment.lab
+alignment.wav       ← symlink
+lyrics_lines.json
+TextGrid/
+    alignment.TextGrid
+words.json
+lines.json
+ae_lines.json
+9. Production config
+
+We created:
+
+pipeline/production_config.json
+
+This serves as the album-level configuration.
+
+Its main structure is:
+
+{
+  "audio_root": ".../AOMA_EXPORT_JOB_128146",
+  "output_root": ".../05_DOCUMENTS/03_TRANSCRIPTION",
+
+  "model_path": ".../models/official-onnx/model.onnx",
+
+  "dictionary_path": ".../models/official-onnx/ds_cmudict-07b.txt",
+
+  "max_characters_per_line": 20,
+
+  "uppercase": true,
+
+  "ae_style_template": "LYRIC_STYLE_TEMPLATE",
+
+  "songs": [
+    ...
+  ]
+}
+
+It contains all 10 tracks with:
+
+id
+name
+audio
+folder
+
+The config initially had malformed JSON because the outer } closed before "songs".
+
+Python produced:
+
+Extra data: line 12
+
+We corrected the JSON structure and validated it.
+
+10. Audio handling
+
+HuBERTFA requires the audio and .lab file to have matching stems.
+
+We therefore standardized on:
+
+alignment.wav
+alignment.lab
+
+inside each song folder.
+
+Rather than copying potentially hundreds of MB of audio, run_alignment.py creates:
+
+alignment.wav
+
+as a symbolic link back to the original source WAV.
+
+So:
+
+alignment.wav
+
+does not duplicate the source audio.
+
+11. prepare_lyrics.py
+
+Location:
+
+pipeline/prepare_lyrics.py
+
+Purpose:
+
+lyrics.txt
+    ↓
+alignment.lab
+lyrics_lines.json
+
+The script:
+
+loads the requested song via --song
+reads its lyrics.txt
+removes blank lines
+ignores labels such as:
+[Verse 1]
+[Chorus]
+[Bridge]
+preserves the original lyric text
+creates a normalized alignment version
+
+Example:
+
+Original:
+
+Is drivin' up the wall and through the roof
+
+Alignment version might become:
+
+is driving up the wall and through the roof
+
+while the original display text remains:
+
+Is drivin' up the wall and through the roof
+Current normalization function
+
+We eventually modified it to convert common dropped-g forms:
+
+def normalize(text):
+    text = text.replace("’", "'").replace("‘", "'")
+    text = text.lower()
+
+    text = re.sub(
+        r"\b([a-z]+)in'(?=\s|$)",
+        r"\1ing",
+        text
+    )
+
+    text = re.sub(r"[^\w\s']", " ", text)
+    text = re.sub(r"\s+", " ", text)
+
+    return text.strip()
+
+Therefore:
+
+drivin'  → driving
+leapin'  → leaping
+goin'    → going
+nothin'  → nothing
+
+This only affects HuBERTFA's alignment text.
+
+It does not alter the displayed lyric.
+
+12. Why this normalization was needed
+
+Jimmy Olsen's Blues initially failed because HuBERTFA's CMU dictionary did not contain:
+
+drivin'
+leapin'
+
+HuBERTFA explicitly said:
+
+Word 'drivin'' is not in the dictionary. Ignored.
+Word 'leapin'' is not in the dictionary. Ignored.
+
+When HuBERTFA ignores a word, the TextGrid simply omits it.
+
+Our original matcher assumed a perfect 1:1 relationship:
+
+lyrics word 1 → aligned word 1
+lyrics word 2 → aligned word 2
+lyrics word 3 → aligned word 3
+
+Therefore, once drivin' disappeared, everything became offset by one:
+
+expected drivin' → got up
+expected up      → got the
+expected the     → got wall
+...
+
+The mismatch cascaded through the entire song until the script ran out of aligned words.
+
+13. First regex bug
+
+The first attempt to normalize dropped-g words used:
+
+r"\b([a-z]+)in'\b"
+
+That was incorrect because the final word boundary after the apostrophe does not behave as intended.
+
+So drivin' remained unchanged.
+
+We fixed it with:
+
+r"\b([a-z]+)in'(?=\s|$)"
+
+After that:
+
+drivin'
+
+became:
+
+driving
+
+and:
+
+leapin'
+
+became:
+
+leaping
+
+Jimmy Olsen's Blues then aligned successfully.
+
+It eventually used:
+
+334 / 334
+
+aligned words with:
+
+0 missing
+0 extra
+0 substitutions
+
+and generated its final ae_lines.json.
+
+14. run_alignment.py
+
+Location:
+
+pipeline/run_alignment.py
+
+Purpose:
+
+Find the source WAV.
+Create alignment.wav symlink.
+Run HuBERTFA.
+Confirm a TextGrid exists.
+
+The underlying HuBERTFA command is essentially:
+
+python onnx_infer.py \
+  -m MODEL \
+  -wf SONG_FOLDER \
+  -o SONG_FOLDER \
+  -l en \
+  -d DICTIONARY \
+  -f TextGrid
+
+HuBERTFA writes:
+
+TextGrid/alignment.TextGrid
+
+rather than directly into the song root.
+
+We initially looked for:
+
+song_folder/*.TextGrid
+
+which incorrectly reported no file.
+
+We corrected it to inspect:
+
+song_folder/TextGrid/
+15. textgrid_to_json.py
+
+Location:
+
+pipeline/textgrid_to_json.py
+
+An older test version was hardcoded to:
+
+test_output/TextGrid/sample.TextGrid
+
+We converted it into a generic album script:
+
+python pipeline/textgrid_to_json.py --song 07
+
+It uses the Python textgrid library to load:
+
+TextGrid/alignment.TextGrid
+
+It then reads the tier named:
+
+words
+
+and ignores:
+
+SP
+AP
+EP
+
+and empty intervals.
+
+Output:
+
+words.json
+
+Example:
+
+[
+  {
+    "text": "yeah",
+    "start": 19.57,
+    "end": 21.049
+  },
+  {
+    "text": "one",
+    "start": 21.049,
+    "end": 21.439
+  }
+]
+
+For Two Princes it extracted:
+
+493 words
+16. Initial words_to_lines.py
+
+The purpose of this script was to map HuBERTFA's individual aligned words back onto the original lyric lines.
+
+Input:
+
+words.json
+lyrics_lines.json
+
+Output:
+
+lines.json
+
+Example:
+
+{
+  "text": "One has diamonds in his pockets",
+  "start": 30.508,
+  "end": 33.47
+}
+
+The first implementation simply consumed one HuBERTFA word for every expected lyric word.
+
+That worked perfectly for Two Princes:
+
+493 / 493
+
+but proved too fragile for songs containing slang, unusual spellings, or out-of-dictionary words.
+
+17. The major improvement: resilient word matching
+
+Track 02 demonstrated that continually modifying the dictionary normalization would not scale.
+
+Some lyrics contained terms such as:
+
+spin's
+jibber
+spind
+
+HuBERTFA ignored them.
+
+Rather than manually teaching the system every slang word, we redesigned words_to_lines.py to tolerate missing or extra words and re-synchronize.
+
+The matcher now works approximately like:
+
+EXPECTED:
+the spin's on me ayatollah
+
+HUBERTFA:
+the        on me ayatollah
+
+Instead of shifting everything after spin's, it realizes:
+
+"on"
+
+exists shortly ahead in the expected lyrics and skips the missing word.
+
+18. Current resilient words_to_lines.py
+
+The script now has a lookahead:
+
+MAX_LOOKAHEAD = 8
+
+It compares the expected lyric sequence against the actual HuBERTFA sequence.
+
+For each mismatch it tries three possibilities.
+
+A. HuBERTFA omitted lyric words
+
+Example:
+
+expected:
+spin's on me
+
+actual:
+       on me
+
+It skips:
+
+spin's
+
+and records it as:
+
+Missing lyric words tolerated
+B. HuBERTFA produced an extra word
+
+Example conceptually:
+
+expected:
+you know me
+
+actual:
+you yeah know me
+
+It skips:
+
+yeah
+
+and records:
+
+Extra aligned words tolerated
+C. Neither side can immediately re-synchronize
+
+The script treats that pair as a substitution:
+
+expected X
+actual Y
+
+and keeps moving rather than shifting the entire song.
+
+This made the pipeline much more robust.
+
+19. Successful examples of tolerant alignment
+What Time Is It
+
+HuBERTFA omitted:
+
+spin's
+jibber
+spind
+spin's
+
+The new matcher reported:
+
+Missing lyric words tolerated: 4
+Extra aligned words tolerated: 0
+Substitutions tolerated: 0
+
+and successfully produced all 28 lyric lines.
+
+Little Miss Can't Be Wrong
+
+HuBERTFA omitted repeated occurrences of:
+
+whatcha
+gon'
+'n'
+
+A total of:
+
+9 missing lyric words
+
+were tolerated, with:
+
+0 extra
+0 substitutions
+
+and the song completed normally.
+
+Refrigerator Car
+
+HuBERTFA did not recognize:
+
+unopen
+
+The matcher tolerated the missing word and still constructed:
+
+Stacked, unopen crates
+
+from the original lyric text.
+
+How Could You Want Him
+
+HuBERTFA omitted:
+
+doozies
+st
+
+The song still completed normally and generated AE-ready JSON.
+
+20. Why original lyric text stays intact
+
+An important design decision was separating:
+
+alignment representation
+
+from:
+
+display representation
+
+So even when HuBERTFA sees:
+
+driving
+
+AE still receives:
+
+DRIVIN'
+
+Similarly, even if HuBERTFA entirely omits:
+
+unopen
+
+the final display line remains:
+
+STACKED,
+UNOPEN CRATES
+
+because the displayed lyric comes from the official lyrics.txt, not from HuBERTFA's transcription.
+
+HuBERTFA only determines timing.
+
+21. format_lyrics.py
+
+Location:
+
+pipeline/format_lyrics.py
+
+Purpose:
+
+lines.json
+    ↓
+ae_lines.json
+
+It applies the AE presentation rules.
+
+Rules
+Original lyric line remains one AE layer.
+Display text is uppercased.
+Visual lines cannot exceed:
+20 characters
+
+including spaces.
+
+Words are never broken.
+The algorithm tries to balance line lengths.
+It minimizes the total number of visual lines first.
+
+Example:
+
+Original:
+
+One has diamonds in his pockets
+
+Output:
+
+ONE HAS DIAMONDS
+IN HIS POCKETS
+
+One JSON object still represents this whole lyric:
+
+{
+  "text": "One has diamonds in his pockets",
+  "display_text": "ONE HAS DIAMONDS\nIN HIS POCKETS",
+  "start": 30.508,
+  "end": 33.47
+}
+
+So:
+
+original lyric line
+=
+one AE layer
+
+even if that layer visually contains multiple lines.
+
+22. Line-balancing algorithm
+
+The formatting script recursively finds valid partitions of the lyric words.
+
+Among all possible splits it first chooses:
+
+minimum number of lines
+
+Then, among those, it minimizes imbalance between line lengths.
+
+For example:
+
+One, two princes kneel before you
+
+becomes:
+
+ONE, TWO PRINCES
+KNEEL BEFORE YOU
+
+rather than an awkward alternative like:
+
+ONE, TWO
+PRINCES KNEEL
+BEFORE YOU
+
+unless the character constraint requires it.
+
+23. After Effects styling strategy
+
+We decided not to hardcode typography in the JSX.
+
+Instead, the AE project contains a template text layer named:
+
+LYRIC_STYLE_TEMPLATE
+
+That layer carries the appearance and behavior.
+
+The required styling included:
+
+Font: Six Hands Rough
+Leading: 62 px
+Tracking: 25
+Uppercase
+
+The template layer can also contain expressions.
+
+During testing, the generated lyric layers successfully inherited the template's expression.
+
+This was important because it means the automation can preserve:
+
+font
+text styling
+animation properties
+expressions
+potentially additional formatting
+
+without reproducing those settings programmatically.
+
+24. AE workflow
+
+The final intended AE-side workflow is:
+
+Open the song's composition.
+Keep a text layer called:
+LYRIC_STYLE_TEMPLATE
+Run the JSX importer.
+Select the relevant:
+ae_lines.json
+The script creates one text layer per lyric line.
+Each layer inherits the template layer's styling.
+Each layer uses:
+start
+end
+display_text
+
+from JSON.
+
+For this project that means potentially hundreds of accurately placed lyric layers without manually creating and timing each one.
+
+25. process_song.py
+
+We created an orchestration script:
+
+pipeline/process_song.py
+
+So a single song can be processed using:
+
+python pipeline/process_song.py --song 07
+
+The script runs:
+
+prepare_lyrics.py
+↓
+run_alignment.py
+↓
+textgrid_to_json.py
+↓
+words_to_lines.py
+↓
+format_lyrics.py
+
+If an alignment already exists:
+
+TextGrid/alignment.TextGrid
+
+the script skips HuBERTFA.
+
+This makes reruns much faster.
+
+26. --force-align
+
+Sometimes a TextGrid exists but must be regenerated.
+
+For example, after fixing:
+
+drivin'
+
+to:
+
+driving
+
+inside the hidden alignment representation, the existing TextGrid was no longer valid.
+
+For that situation we added:
+
+--force-align
+
+Example:
+
+python pipeline/process_song.py --song 01 --force-align
+
+This forces HuBERTFA to regenerate the TextGrid.
+
+Without it:
+
+python pipeline/process_song.py --song 01
+
+will reuse the existing alignment.
+
+27. process_all.py
+
+We then created:
+
+pipeline/process_all.py
+
+This loops through all 10 songs in production_config.json.
+
+Command:
+
+python pipeline/process_all.py
+
+Before doing anything it checks whether every song has:
+
+lyrics.txt
+
+If any are missing, the batch exits.
+
+Once all were added, it confirmed:
+
+Songs configured: 10
+All lyrics.txt files found.
+
+28. Why the batch stops on failure
+
+We deliberately configured the album batch to stop at the first failing song.
+
+That prevented a bad lyric file or bad alignment from silently contaminating later output.
+
+This proved useful immediately.
+
+For example, the first lyrics.txt supplied for:
+
+02 — What Time Is It
+
+turned out to be lyrics from the High School Musical song of the same name rather than the Spin Doctors song.
+
+HuBERTFA therefore tried to align lyrics such as:
+
+summertime
+vacation
+
+against the Spin Doctors recording.
+
+The batch stopped.
+
+We replaced the lyrics with the correct Spin Doctors version and reran track 02 with:
+
+python pipeline/process_song.py --song 02 --force-align
+
+After that, the correct song aligned successfully.
+
+29. Current batch state
+
+The full batch eventually completed:
+
+01 — Jimmy Olsen's Blues
+02 — What Time Is It
+03 — Little Miss Can't Be Wrong
+04 — Forty or Fifty
+05 — Refrigerator Car
+06 — More Than She Knows
+07 — Two Princes
+08 — Off My Line
+09 — How Could You Want Him (When You Know You Can Have Me)
+
+Track 10 failed.
+
+The final batch summary was:
+
+Completed: 9 / 10
+
+with only:
+
+10 — Shinbone Alley / Hard to Exist
+
+failing.
+
+30. Current state of each song
+Track 01 — Jimmy Olsen's Blues
+
+Status:
+
+COMPLETE
+
+Problems discovered:
+
+drivin'
+leapin'
+
+Fix:
+
+drivin' → driving
+leapin' → leaping
+
+internally for HuBERTFA.
+
+Final matching:
+
+334 HuBERTFA words
+0 missing
+0 extra
+0 substitutions
+
+Track 02 — What Time Is It
+
+Status:
+
+COMPLETE
+
+First issue:
+
+Wrong lyrics file.
+
+Second issue:
+
+HuBERTFA omitted:
+
+spin's
+jibber
+spind
+spin's
+
+Final result:
+
+28 lyric lines
+130 HuBERTFA words
+4 missing tolerated
+0 extra
+0 substitutions
+
+Track 03 — Little Miss Can't Be Wrong
+
+Status:
+
+COMPLETE
+
+Unknown terms included:
+
+whatcha
+gon'
+'n'
+
+These repeat several times.
+
+Final result:
+
+41 lyric lines
+375 HuBERTFA words
+9 missing tolerated
+0 extra
+0 substitutions
+
+Track 04 — Forty or Fifty
+
+Status:
+
+COMPLETE
+
+Clean alignment.
+
+Final result:
+
+24 lyric lines
+148 words
+0 missing
+0 extra
+0 substitutions
+
+Track 05 — Refrigerator Car
+
+Status:
+
+COMPLETE
+
+HuBERTFA did not recognize:
+
+unopen
+
+Final result:
+
+22 lyric lines
+115 words
+1 missing tolerated
+0 extra
+0 substitutions
+
+One timing deserves manual review:
+
+It's cold and it never waits
+17.639 → 78.738
+
+That is roughly 61 seconds.
+
+This is probably a forced-alignment quality issue rather than a pipeline logic issue.
+
+Track 06 — More Than She Knows
+
+Status:
+
+COMPLETE
+
+Very clean alignment:
+
+13 lyric lines
+96 words
+0 missing
+0 extra
+0 substitutions
+
+Track 07 — Two Princes
+
+Status:
+
+COMPLETE
+
+This was the original test song.
+
+Final result:
+
+76 lyric lines
+493 HuBERTFA words
+0 missing
+0 extra
+0 substitutions
+
+This track was visually reviewed earlier and HuBERTFA's synchronization was judged roughly:
+
+~75% useful / correct
+
+which was considered sufficient for this production because obvious outliers can be manually adjusted in AE.
+
+Track 08 — Off My Line
+
+Status:
+
+COMPLETE
+
+Clean matching:
+
+38 lyric lines
+365 words
+0 missing
+0 extra
+0 substitutions
+
+Track 09 — How Could You Want Him
+
+Status:
+
+COMPLETE
+
+HuBERTFA omitted:
+
+doozies
+st
+
+Final result:
+
+32 lyric lines
+269 words
+2 missing tolerated
+0 extra
+0 substitutions
+
+The song completed and generated:
+
+ae_lines.json
+
+31. Track 10 — unresolved issue
+
+Track:
+
+10 — Shinbone Alley / Hard to Exist
+
+Status:
+
+PAUSED / NOT COMPLETE
+
+HuBERTFA recognizes the sample and begins loading it.
+
+It also reports:
+
+Word 'thanksgivings' is not in the dictionary. Ignored.
+
+That warning is not considered fatal because our new matcher can tolerate missing words.
+
+The actual failure is:
+
+Signals.SIGKILL: 9
+
+while HuBERTFA is still at:
+
+Processing: 0%
+
+We reran track 10 independently using:
+
+python pipeline/process_song.py --song 10
+
+and it failed in exactly the same way.
+
+Therefore the failure is reproducible and not caused by process_all.py.
+
+The most likely explanation is resource pressure / memory usage because track 10 is substantially longer than the other songs, although SIGKILL alone does not conclusively prove the reason.
+
+32. Planned solution for track 10
+
+We decided to pause this for now.
+
+The likely solution is to process track 10 in chunks.
+
+Conceptually:
+
+full 12+ minute WAV
+        ↓
+split into sections
+        ↓
+HuBERTFA section A
+HuBERTFA section B
+        ↓
+offset timestamps for section B
+        ↓
+merge alignments
+        ↓
+normal words.json
+        ↓
+normal lines.json
+        ↓
+normal ae_lines.json
+
+Because the track combines:
+
+Shinbone Alley
+/
+Hard to Exist
+
+there may be a natural musical transition where it can be divided.
+
+The exact split point has not yet been determined.
+
+No code for this chunking system has been implemented yet.
+
+33. Commands that matter most
+Activate the environment
+conda activate HFA
+Go to HuBERTFA
+cd /Users/andres.escobar/Downloads/Local/HubertFA
+Process one song
+python pipeline/process_song.py --song 07
+
+Substitute any ID:
+
+01
+02
+03
+...
+10
+Force HuBERTFA to realign a song
+python pipeline/process_song.py --song 01 --force-align
+
+Use this if:
+
+lyrics.txt changed
+normalization changed
+the existing TextGrid is known to be invalid
+Process entire album
+python pipeline/process_all.py
+Run individual stages manually
+python pipeline/prepare_lyrics.py --song 07
+python pipeline/run_alignment.py --song 07
+python pipeline/textgrid_to_json.py --song 07
+python pipeline/words_to_lines.py --song 07
+python pipeline/format_lyrics.py --song 07
+34. Important distinction between rerunning and realigning
+
+If you run:
+
+python pipeline/process_song.py --song 07
+
+and this exists:
+
+07_Two-Princes/TextGrid/alignment.TextGrid
+
+HuBERTFA is skipped.
+
+The later steps are still regenerated:
+
+words.json
+lines.json
+ae_lines.json
+
+This is useful when changing:
+
+word matching
+line grouping
+formatting
+capitalization
+max character count
+
+without rerunning the expensive alignment model.
+
+If you change anything that affects:
+
+alignment.lab
+
+then use:
+
+--force-align
+35. Meaning of each generated file
+lyrics.txt
+
+Human source of truth.
+
+Contains the official lyrics.
+
+Never generated by HuBERTFA.
+
+alignment.lab
+
+Machine-friendly flattened lyric text sent to HuBERTFA.
+
+Normalized.
+
+May contain:
+
+driving
+
+even though the official lyric says:
+
+drivin'
+lyrics_lines.json
+
+Preserves line structure.
+
+Conceptually:
+
+[
+  {
+    "text": "Is drivin' up the wall and through the roof",
+    "normalized": "is driving up the wall and through the roof"
+  }
+]
+alignment.wav
+
+Symlink to the original WAV.
+
+Its basename matches:
+
+alignment.lab
+
+because HuBERTFA expects that pairing.
+
+TextGrid/alignment.TextGrid
+
+Raw HuBERTFA forced-alignment result.
+
+Contains time intervals for individual words and silence.
+
+words.json
+
+Cleaned word-level alignment.
+
+Example:
+
+{
+  "text": "princes",
+  "start": 22.219,
+  "end": 22.809
+}
+lines.json
+
+Reconstructed official lyric lines with timing.
+
+Example:
+
+{
+  "text": "One, two princes kneel before you",
+  "start": 21.049,
+  "end": 24.19
+}
+ae_lines.json
+
+Final AE-ready representation.
+
+Example:
+
+{
+  "text": "One, two princes kneel before you",
+  "display_text": "ONE, TWO PRINCES\nKNEEL BEFORE YOU",
+  "start": 21.049,
+  "end": 24.19
+}
+
+This is the file AE should consume.
+
+36. What HuBERTFA is actually doing
+
+HuBERTFA is not transcribing the song like Whisper.
+
+It receives both:
+
+audio
++
+known lyrics
+
+and tries to determine:
+
+where each known lyric word occurs
+
+This is forced alignment.
+
+That makes it much more appropriate for lyric-video production than free transcription when official lyrics already exist.
+
+Its job is essentially:
+
+"I already know what the singer says.
+Tell me when they say it."
+
+rather than:
+
+"Listen to this audio and guess what is being said."
+37. Why dictionary words matter
+
+HuBERTFA converts words into phonetic representations using the dictionary:
+
+ds_cmudict-07b.txt
+
+If the spelling is unknown, it sometimes cannot generate the required pronunciation.
+
+Examples encountered:
+
+drivin'
+leapin'
+spin's
+jibber
+spind
+whatcha
+gon'
+'n'
+unopen
+doozies
+thanksgivings
+
+Earlier this caused catastrophic sequence shifts.
+
+Now it simply results in:
+
+Missing lyric words tolerated
+
+unless too much of a line is missing to establish timing.
+
+38. Current production philosophy
+
+The pipeline is intentionally built around:
+
+automation first
++
+manual AE cleanup for obvious alignment outliers
+
+rather than trying to mathematically perfect every word.
+
+That was based on the Two Princes test, where the sync quality was approximately good enough to get most of the tedious timing work out of the way.
+
+The practical goal is not:
+
+100% machine-perfect lyrics
+
+but rather:
+
+remove 70–90% of manual lyric timing labor
+
+and allow an editor to visually adjust the remaining problem areas.
+
+39. Things that are working particularly well
+
+The current system now successfully handles:
+
+Apple Silicon
+ONNX inference
+official lyric text
+CMU-dictionary phonetic alignment
+automatic WAV linking
+album-level configuration
+reuse of existing alignments
+forced realignment when necessary
+word-level timing extraction
+missing HuBERTFA words
+slang / spelling mismatches
+reconstruction of original lyric lines
+20-character display formatting
+balanced line breaking
+uppercase output
+original punctuation
+one AE layer per original lyric line
+AE template styling
+AE expressions copied from the template
+whole-album batch execution
+stopping safely on problematic songs
+40. Things still worth improving later
+
+The pipeline is functional, but several improvements would make it more production-ready.
+
+Dictionary preflight
+
+Before running HuBERTFA, scan alignment.lab against:
+
+ds_cmudict-07b.txt
+
+and print:
+
+Unknown dictionary words:
+spin's
+jibber
+spind
+
+This would reveal problematic words before spending 30 seconds on alignment.
+
+Timing-outlier detection
+
+Flag suspicious lyric durations automatically.
+
+For example:
+
+"It's cold and it never waits"
+61.1 seconds
+
+could automatically produce:
+
+WARNING: lyric line exceeds 15 seconds
+
+This would make AE review much faster.
+
+Track-10 chunk processing
+
+Needed for long songs that cause HuBERTFA memory/resource issues.
+
+Better confidence reporting
+
+Each song could eventually report something like:
+
+Alignment quality:
+Excellent / Review / Poor
+
+based on:
+
+missing-word percentage
+substitutions
+anomalously long line durations
+unusually short word intervals
+timing gaps
+Batch QC report
+
+At the end:
+
+01 Jimmy Olsen's Blues     PASS
+02 What Time Is It         REVIEW — 4 omitted words
+03 Little Miss...          REVIEW — 9 omitted words
+04 Forty or Fifty          PASS
+05 Refrigerator Car        REVIEW — 61s line
+...
+10 Shinbone Alley          FAILED
+
+That would turn this into a more professional production tool.
+
+41. Current status in one sentence
+
+At the point where we paused:
+
+The complete automated HuBERTFA → TextGrid → lyric-line timing → AE JSON pipeline is operational for 9 of the 10 Spin Doctors tracks; the remaining track, “Shinbone Alley / Hard to Exist,” consistently causes HuBERTFA to be killed with SIGKILL 9 and will likely require chunked alignment, while the rest of the system is ready for After Effects import and manual timing QC.
+
+That is the state to resume from.

@@ -1,0 +1,73 @@
+{
+  "audio_root": "/Volumes/Mazumder MAD018687/20260720_Spin-Doctors_Pocket-Full-Of-Kryptonite_Lyric-Videos/01_ASSETS/02_AUDIO/01_MUSIC/AOMA_EXPORT_JOB_128146",
+  "output_root": "/Volumes/Mazumder MAD018687/20260720_Spin-Doctors_Pocket-Full-Of-Kryptonite_Lyric-Videos/05_DOCUMENTS/03_TRANSCRIPTION",
+  "model_path": "/Volumes/Mazumder MAD018687/_TOOLS/HubertFA/models/official-onnx/model.onnx",
+  "dictionary_path": "/Volumes/Mazumder MAD018687/_TOOLS/HubertFA/models/official-onnx/ds_cmudict-07b.txt",
+
+  "max_characters_per_line": 20,
+  "uppercase": true,
+
+  "ae_style_template": "LYRIC_STYLE_TEMPLATE",
+"songs": [
+  {
+    "id": "01",
+    "name": "Jimmy Olsen's Blues",
+    "audio": "Spin Doctors_Pocket Full Of Kryptonite_88697233292_01_01_Jimmy Olsen's Blues_USSM19000681_CT1.wav",
+    "folder": "01_Jimmy-Olsens-Blues"
+  },
+  {
+    "id": "02",
+    "name": "What Time Is It",
+    "audio": "Spin Doctors_Pocket Full Of Kryptonite_88697233292_01_02_What Time Is It_USSM10011824_CT1.wav",
+    "folder": "02_What-Time-Is-It"
+  },
+  {
+    "id": "03",
+    "name": "Little Miss Can't Be Wrong",
+    "audio": "Spin Doctors_Pocket Full Of Kryptonite_88697233292_01_03_Little Miss Can't Be Wrong_USSM19000781_CT1.wav",
+    "folder": "03_Little-Miss-Cant-Be-Wrong"
+  },
+  {
+    "id": "04",
+    "name": "Forty or Fifty",
+    "audio": "Spin Doctors_Pocket Full Of Kryptonite_88697233292_01_04_Forty or Fifty_USSM10026977_CT1.wav",
+    "folder": "04_Forty-or-Fifty"
+  },
+  {
+    "id": "05",
+    "name": "Refrigerator Car",
+    "audio": "Spin Doctors_Pocket Full Of Kryptonite_88697233292_01_05_Refrigerator Car_USSM10026980_CT1.wav",
+    "folder": "05_Refrigerator-Car"
+  },
+  {
+    "id": "06",
+    "name": "More Than She Knows",
+    "audio": "Spin Doctors_Pocket Full Of Kryptonite_88697233292_01_06_More Than She Knows_USSM10026978_CT1.wav",
+    "folder": "06_More-Than-She-Knows"
+  },
+  {
+    "id": "07",
+    "name": "Two Princes",
+    "audio": "Spin Doctors_Pocket Full Of Kryptonite_88697233292_01_07_Two Princes_USSM19000350_CT1.wav",
+    "folder": "07_Two-Princes"
+  },
+  {
+    "id": "08",
+    "name": "Off My Line",
+    "audio": "Spin Doctors_Pocket Full Of Kryptonite_88697233292_01_08_Off My Line_USSM10026979_CT1.wav",
+    "folder": "08_Off-My-Line"
+  },
+  {
+    "id": "09",
+    "name": "How Could You Want Him (When You Know You Can Have Me)",
+    "audio": "Spin Doctors_Pocket Full Of Kryptonite_88697233292_01_09_How Could You Want Him (When You Know You Can Have Me)_USSM10011825_CT1.wav",
+    "folder": "09_How-Could-You-Want-Him"
+  },
+  {
+    "id": "10",
+    "name": "Shinbone Alley / Hard to Exist",
+    "audio": "Spin Doctors_Pocket Full Of Kryptonite_88697233292_01_10_Shinbone Alley  Hard to Exist_USSM10405074_CT1.wav",
+    "folder": "10_Shinbone-Alley-Hard-to-Exist"
+  }
+]
+}

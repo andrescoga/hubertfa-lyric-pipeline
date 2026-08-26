@@ -1,27 +1,82 @@
+import argparse
 import json
+from pathlib import Path
+
 import textgrid
 
-INPUT = "test_output/TextGrid/sample.TextGrid"
-OUTPUT = "test_output/sample_words.json"
 
-tg = textgrid.TextGrid.fromFile(INPUT)
-words = tg.getFirst("words")
+CONFIG = Path(__file__).parent / "production_config.json"
 
-data = []
 
-for interval in words:
-    text = interval.mark.strip()
+def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument(
+        "--song",
+        required=True,
+        help="Song ID, e.g. 01, 07, 10"
+    )
+    args = parser.parse_args()
 
-    if not text or text in {"SP", "AP", "EP"}:
-        continue
+    with open(CONFIG, encoding="utf-8") as f:
+        config = json.load(f)
 
-    data.append({
-        "text": text,
-        "start": round(interval.minTime, 3),
-        "end": round(interval.maxTime, 3)
-    })
+    song = next(
+        (s for s in config["songs"] if s["id"] == args.song),
+        None
+    )
 
-with open(OUTPUT, "w") as f:
-    json.dump(data, f, indent=2)
+    if not song:
+        raise SystemExit(f"Song {args.song} not found in production_config.json")
 
-print(f"Saved {len(data)} words to {OUTPUT}")
+    folder = Path(config["output_root"]) / song["folder"]
+
+    input_path = folder / "TextGrid" / "alignment.TextGrid"
+    output_path = folder / "words.json"
+
+    if not input_path.exists():
+        raise SystemExit(
+            f"Missing TextGrid:\n{input_path}\n\n"
+            f"Run alignment first:\n"
+            f"python pipeline/run_alignment.py --song {args.song}"
+        )
+
+    tg = textgrid.TextGrid.fromFile(str(input_path))
+
+    words = tg.getFirst("words")
+
+    data = []
+
+    for interval in words:
+        text = interval.mark.strip()
+
+        if not text:
+            continue
+
+        if text.upper() in {"SP", "AP", "EP"}:
+            continue
+
+        data.append({
+            "text": text,
+            "start": round(interval.minTime, 3),
+            "end": round(interval.maxTime, 3)
+        })
+
+    with open(output_path, "w", encoding="utf-8") as f:
+        json.dump(data, f, indent=2, ensure_ascii=False)
+
+    print(f"Song: {song['name']}")
+    print(f"Saved {len(data)} words")
+    print(f"Output: {output_path}")
+
+    print("\nFirst 10 words:")
+
+    for item in data[:10]:
+        print(
+            f"{item['start']:7.3f} → "
+            f"{item['end']:7.3f}   "
+            f"{item['text']}"
+        )
+
+
+if __name__ == "__main__":
+    main()
